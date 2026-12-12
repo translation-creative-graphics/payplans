@@ -11,12 +11,31 @@ Each ZIP contains:
   language/{locale}/               — site .ini files (if any)
 """
 
+import re
 import zipfile
 from datetime import date
 from pathlib import Path
 from xml.etree.ElementTree import (
     Element, SubElement, ElementTree, indent
 )
+
+
+QQ_RE = re.compile(rb'\\*"?_QQ_\\*"?')
+BARE_QUOTE_RE = re.compile(rb'(?<!\\)"')
+LINE_RE = re.compile(rb'^(\s*[A-Za-z0-9_.\-]+\s*=\s*")(.*)("\s*\r?)$')
+
+
+def fix_quotes(data: bytes) -> bytes:
+    """Escape quotes inside values: Weblate writes them as "_QQ_", which Joomla 4+ no longer converts."""
+    out = []
+    for line in data.split(b'\n'):
+        m = LINE_RE.match(line)
+        if m:
+            value = QQ_RE.sub(rb'\\"', m.group(2))
+            value = BARE_QUOTE_RE.sub(rb'\\"', value)
+            line = m.group(1) + value + m.group(3)
+        out.append(line)
+    return b'\n'.join(out)
 
 REPO       = Path(__file__).parent
 DIST       = REPO / "dist"
@@ -176,7 +195,7 @@ def build_locale(locale: str) -> bool:
         for section, filenames in sections_files.items():
             for fname in filenames:
                 src = REPO / section / locale / fname
-                zf.write(src, arcname=f"{section}/{locale}/{fname}")
+                zf.writestr(f"{section}/{locale}/{fname}", fix_quotes(src.read_bytes()))
 
     total = sum(len(v) for v in sections_files.values())
     print(f"  {locale:8s}  {total:3d} files  →  {zip_path.name}")
